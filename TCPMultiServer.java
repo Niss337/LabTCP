@@ -1,11 +1,12 @@
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class TCPMultiServer {
 
     private int port;
-    private int nextSessionId = 1; // session ID counter
+    private static AtomicInteger clientCounter = new AtomicInteger(0);
 
     public TCPMultiServer(int port) {
         this.port = port;
@@ -21,27 +22,28 @@ public class TCPMultiServer {
         try {
             System.out.println("Starting multi-client TCP server on port " + port + "...");
             serverSocket = new ServerSocket(port);
-            System.out.println("Multi-server ready. Waiting for clients...");
+            System.out.println("Multithreaded server ready. Waiting for clients...");
 
             while (true) {
                 Socket clientSocket = serverSocket.accept();
                 String clientIp = clientSocket.getInetAddress().getHostAddress();
 
-                int sessionId = nextSessionId++;  // we assign a new session ID
-                System.out.println("New client " + clientIp + " -> session " + sessionId);
+                int clientId = clientCounter.incrementAndGet(); // thread-safe ID
+                System.out.println("New client " + clientIp + " -> clientId " + clientId);
 
-                ConnectionThread clientThread = new ConnectionThread(clientSocket, sessionId);
+                // Create and start thread for each client
+                ConnectionThread clientThread = new ConnectionThread(clientSocket, clientId);
                 clientThread.start();
+
+                System.out.println("Active threads: " + (Thread.activeCount() - 1)); // exclude main thread
             }
 
         } catch (IOException e) {
-            System.out.println("Server error: " + e.getMessage());
+            System.err.println("Server error: " + e.getMessage());
         } finally {
             try {
                 if (serverSocket != null) serverSocket.close();
-            } catch (IOException e) {
-                // ignore
-            }
+            } catch (IOException ignored) {}
             System.out.println("TCPMultiServer stopped.");
         }
     }

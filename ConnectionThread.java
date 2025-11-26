@@ -4,27 +4,16 @@ import java.io.PrintWriter;
 import java.io.IOException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
-
 public class ConnectionThread extends Thread {
 
     private Socket clientSocket;
-    private int sessionId;
-    private long startTime; // for connection duration
+    private int clientId;
+    private long startTime; // used later for session duration
 
-    public ConnectionThread(Socket clientSocket, int sessionId) {
+    public ConnectionThread(Socket clientSocket, int clientId) {
         this.clientSocket = clientSocket;
-        this.sessionId = sessionId;
-    }
-
-
-    private void logError(String message, Exception e) {
-        long now = System.currentTimeMillis();
-        System.err.println(
-                "[ERROR] t=" + now +
-                        " ms, session=" + sessionId +
-                        " - " + message +
-                        " (" + e.getClass().getSimpleName() + ": " + e.getMessage() + ")"
-        );
+        this.clientId = clientId;
+        this.setName("ClientHandler-" + clientId);
     }
 
     @Override
@@ -32,85 +21,57 @@ public class ConnectionThread extends Thread {
         String clientIp = clientSocket.getInetAddress().getHostAddress();
         startTime = System.currentTimeMillis();
 
-        System.out.println("Session " + sessionId + " started for client " + clientIp);
-
+        System.out.println("[" + new java.util.Date() + "] Client " + clientId
+                + " connected from " + clientIp);
+        BufferedReader in = null;
+        PrintWriter out = null;
         try {
+            // we Set up input/output streams
+            in  = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
+            out = new PrintWriter(clientSocket.getOutputStream(), true);
 
-            clientSocket.setSoTimeout(60000);
+            // after we Send welcome message with client ID
+            out.println("Welcome! You are client #" + clientId + ". Type 'quit' to disconnect.");
 
-            BufferedReader in = new BufferedReader(
-                    new InputStreamReader(clientSocket.getInputStream()));
-            PrintWriter out = new PrintWriter(clientSocket.getOutputStream(), true);
-
+            // Echo loop from Session 3
             String line;
-
             while ((line = in.readLine()) != null) {
+                String trimmed = line.trim();
 
-                System.out.println("Session " + sessionId + " raw: " + line);
-
-
-                String[] parts = line.split("\\|", 4);
-                if (parts.length != 4) {
-                    System.out.println("Session " + sessionId + " - invalid message format.");
-                    continue;
+                if ("quit".equalsIgnoreCase(trimmed)) {
+                    out.println("Goodbye client #" + clientId + "!");
+                    break;
                 }
 
-                String type   = parts[0];
-                String seqStr = parts[1];
-                String lenStr = parts[2];
-                String body   = parts[3];
-
-                int declaredLength = -1;
-                try {
-                    declaredLength = Integer.parseInt(lenStr);
-                } catch (NumberFormatException e) {
-                    System.out.println("Session " + sessionId + " - invalid length field.");
-                    continue;
-                }
-
-                if (body.length() != declaredLength) {
-                    System.out.println(
-                            "Session " + sessionId +
-                                    " - length mismatch (declared " + declaredLength +
-                                    ", actual " + body.length() + ")"
-                    );
-                }
-
-                System.out.println(
-                        "Session " + sessionId + " from " + clientIp +
-                                " TYPE=" + type +
-                                " SEQ=" + seqStr +
-                                " LEN=" + declaredLength +
-                                " BODY=\"" + body + "\""
-                );
-
-
-                String echoBody = clientIp + " : " + body;
-                int echoLen = echoBody.length();
-                String response = "ECHO" + "|" + seqStr + "|" + echoLen + "|" + echoBody;
-
-                out.println(response);
+                System.out.println("Client " + clientId + " says: " + line);
+                out.println("Echo to client " + clientId + ": " + line);
             }
 
-            System.out.println("Session " + sessionId + " - client closed connection.");
-
-        } catch (SocketTimeoutException e) {
-            // No data during 60s to see the changes
-            logError("Inactivity timeout (no data for 60 seconds)", e);
         } catch (IOException e) {
-            logError("I/O error while communicating with client " + clientIp, e);
+            System.err.println("Client " + clientId + " error: " + e.getMessage());
         } finally {
-            try {
-                clientSocket.close();
-            } catch (IOException e) {
-
-            }
-            long durationMs = System.currentTimeMillis() - startTime;
-            long seconds = durationMs / 1000;
-            System.out.println(
-                    "Session " + sessionId +
-                            " closed. Duration: " + durationMs + " ms (" + seconds + " s)."
-            );
+            cleanup(in, out);
         }
     }
+
+    private void cleanup(BufferedReader in, PrintWriter out) {
+        try {
+            if (in != null) in.close();
+        } catch (IOException ignored) {}
+
+        if (out != null) {
+            out.close();
+        }
+
+        try {
+            clientSocket.close();
+        } catch (IOException ignored) {}
+
+        long durationMs = System.currentTimeMillis() - startTime;
+        long seconds = durationMs / 1000;
+
+        System.out.println("[" + new java.util.Date() + "] Client " + clientId
+                + " disconnected. Session duration: " + durationMs + " ms (" + seconds + " s).");
+    }
+
 }
